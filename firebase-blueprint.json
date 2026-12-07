@@ -1,0 +1,405 @@
+{
+  "entities": {
+    "TournamentConfig": {
+      "title": "TournamentConfig",
+      "description": "Global tournament configuration, scoring rules, and live display state.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Tournament display title."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Tournament subtitle."
+        },
+        "tagline": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Broadcast tagline."
+        },
+        "standbyHeadline": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Main headline displayed on Starting Soon broadcast stand-by screen."
+        },
+        "standbyNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Subtext or announcement shown on Starting Soon broadcast stand-by screen."
+        },
+        "prizePool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Prize pool label."
+        },
+        "eventDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Event date and time string."
+        },
+        "venue": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Event venue string."
+        },
+        "totalMatches": {
+          "type": "integer",
+          "description": "Total planned matches in the tournament."
+        },
+        "currentMatch": {
+          "type": "integer",
+          "description": "Current active or most recently completed match number."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Upcoming", "Live", "Finished"],
+          "description": "Current tournament phase."
+        },
+        "pointsTable": {
+          "type": "object",
+          "description": "Map of placement string ('1'..'20') to placement points."
+        },
+        "killPoint": {
+          "type": "number",
+          "description": "Points awarded per elimination."
+        },
+        "liveVisible": {
+          "type": "boolean",
+          "description": "Whether the live leaderboard is shown or Starting Soon screen is active."
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["Qualifier", "Final"],
+          "description": "Tournament stage indicator shown on broadcast."
+        },
+        "activeGroup": {
+          "type": "string",
+          "enum": ["ALL", "A", "B"],
+          "description": "Active group shown on Qualifier broadcast (All, Group A, or Group B)."
+        },
+        "transitionType": {
+          "type": "string",
+          "enum": ["chicken_dinner", "stinger", "leaderboard_sweep"],
+          "description": "Broadcast transition animation played on live screen when scores publish."
+        },
+        "lastPublishId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "description": "Unique identifier updated on publish to trigger live broadcast transitions."
+        },
+        "lastPublishedMatch": {
+          "type": "integer",
+          "description": "Match number associated with the latest publish event."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last server update timestamp."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Email of the admin who last updated config."
+        }
+      },
+      "required": [
+        "name",
+        "subtitle",
+        "tagline",
+        "standbyHeadline",
+        "standbyNote",
+        "prizePool",
+        "eventDate",
+        "venue",
+        "totalMatches",
+        "currentMatch",
+        "status",
+        "pointsTable",
+        "killPoint",
+        "liveVisible",
+        "stage",
+        "transitionType",
+        "lastPublishId",
+        "lastPublishedMatch",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Registered BGMI squad participating in the tournament.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Full team name."
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "description": "Short 2-6 character clan tag."
+        },
+        "logoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional team logo URL."
+        },
+        "players": {
+          "type": "array",
+          "description": "Up to 4 player IGNs."
+        },
+        "slot": {
+          "type": "integer",
+          "description": "Lobby slot number (1 to 20)."
+        },
+        "group": {
+          "type": "string",
+          "enum": ["A", "B"],
+          "description": "Qualifier group assignment (Group A or Group B)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["name", "tag", "logoUrl", "players", "slot", "createdAt", "updatedAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Individual match scores and placements across participating teams.",
+      "type": "object",
+      "properties": {
+        "matchNumber": {
+          "type": "integer",
+          "description": "1-based match index."
+        },
+        "mapName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "BGMI map name."
+        },
+        "group": {
+          "type": "string",
+          "enum": ["ALL", "A", "B"],
+          "description": "Match group scope (Group A, Group B, or ALL)."
+        },
+        "results": {
+          "type": "array",
+          "description": "Per-team placement and kill results."
+        },
+        "publishedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Admin email that published the match."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["matchNumber", "mapName", "results", "publishedBy", "createdAt", "updatedAt"]
+    },
+    "Standing": {
+      "title": "Standing",
+      "description": "Precomputed cumulative tournament standing for fast real-time live display.",
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "teamTag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "logoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "players": {
+          "type": "array"
+        },
+        "slot": {
+          "type": "integer"
+        },
+        "group": {
+          "type": "string",
+          "enum": ["A", "B"]
+        },
+        "matchesPlayed": {
+          "type": "integer"
+        },
+        "placementPoints": {
+          "type": "number"
+        },
+        "killPoints": {
+          "type": "number"
+        },
+        "totalPoints": {
+          "type": "number"
+        },
+        "totalKills": {
+          "type": "integer"
+        },
+        "chickenDinners": {
+          "type": "integer"
+        },
+        "lastMatchDelta": {
+          "type": "number"
+        },
+        "lastMatchPlacement": {
+          "type": "integer"
+        },
+        "lastMatchKills": {
+          "type": "integer"
+        },
+        "isLatestWinner": {
+          "type": "boolean"
+        },
+        "rank": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "teamId",
+        "teamName",
+        "teamTag",
+        "logoUrl",
+        "players",
+        "slot",
+        "matchesPlayed",
+        "placementPoints",
+        "killPoints",
+        "totalPoints",
+        "totalKills",
+        "chickenDinners",
+        "lastMatchDelta",
+        "lastMatchPlacement",
+        "lastMatchKills",
+        "isLatestWinner",
+        "rank",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Allowlisted tournament administrator email entry.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin action audit trail entry.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "actorEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["action", "details", "actorEmail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/tournament/{docId}": {
+      "schema": { "$ref": "#/entities/TournamentConfig" },
+      "description": "Singleton tournament configuration document (config)."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Registered tournament squads (up to 20 teams per group, 40 total)."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Match-by-match placement and kill entries."
+    },
+    "/standings/{teamId}": {
+      "schema": { "$ref": "#/entities/Standing" },
+      "description": "Precomputed leaderboard rows subscribed to by the public live display."
+    },
+    "/admins/{email}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin email allowlist (PII isolated to self-check and admins)."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Admin audit trail recording who changed what and when."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "BGMI Tournament - College Carnival 2026",
+  "description": "Real-time BGMI esports tournament live broadcast display and private admin console for SIES (Nerul) College Carnival 2026, powered by Coreegin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

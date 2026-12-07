@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-marble: #f8f6f2;
+    --accent-magenta: #e6007e;
+    --accent-gold: #c89b3c;
+    --ink-charcoal: #141418;
+  }
+
+  body {
+    font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-esports {
+  font-family: "Orbitron", "Rajdhani", sans-serif;
+}
+
+.font-display-tall {
+  font-family: "Bebas Neue", "Rajdhani", sans-serif;
+  letter-spacing: 0.03em;
+}
+
+.font-broadcast {
+  font-family: "Rajdhani", sans-serif;
+}
+
+.font-tabular {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Luxury Carrara white marble with warm stone depth & gold/magenta ambient blooms */
+.marble-canvas {
+  background-color: #f6f3ec;
+  background-image:
+    radial-gradient(ellipse at 12% 8%, rgba(230, 0, 126, 0.13) 0%, transparent 44%),
+    radial-gradient(ellipse at 88% 12%, rgba(212, 175, 55, 0.2) 0%, transparent 46%),
+    radial-gradient(ellipse at 72% 88%, rgba(230, 0, 126, 0.09) 0%, transparent 50%),
+    radial-gradient(ellipse at 25% 65%, rgba(200, 155, 60, 0.09) 0%, transparent 48%),
+    linear-gradient(132deg, rgba(255, 255, 255, 0.96) 0%, rgba(242, 236, 226, 0.9) 46%, rgba(251, 248, 242, 0.96) 100%);
+}
+
+/* Subtle tactical broadcast micro-grid */
+.tactical-grid {
+  background-image:
+    linear-gradient(to right, rgba(20, 20, 24, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(20, 20, 24, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Chamfered esports corner cut */
+.clip-chamfer-sm {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+
+.clip-chamfer-md {
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+}
+
+.gold-gradient-text {
+  background: linear-gradient(135deg, #b8860b 0%, #f5d77f 38%, #d4af37 68%, #fff1b8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.silver-gradient-text {
+  background: linear-gradient(135deg, #475569 0%, #94a3b8 50%, #334155 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bronze-gradient-text {
+  background: linear-gradient(135deg, #7c3f14 0%, #cd7f32 50%, #8b4513 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0);
+  }
+}
+
+@keyframes lightSweep {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.45;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes lobbyMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes radarSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 7s ease-in-out infinite;
+}
+
+.animate-light-sweep {
+  animation: lightSweep 9s ease-in-out infinite;
+}
+
+.animate-lobby-marquee {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: lobbyMarquee 32s linear infinite;
+}
+
+.animate-radar-spin {
+  will-change: transform;
+  animation: radarSpin 22s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .animate-light-sweep,
+  .animate-lobby-marquee,
+  .animate-radar-spin {
+    animation: none;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

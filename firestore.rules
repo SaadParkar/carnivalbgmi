@@ -1,0 +1,232 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string && email.size() >= 3 && email.size() <= 120 && email.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email == 'parkarsaad350@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+        );
+    }
+
+    // Validation helpers (Anti-Update-Gap)
+    function isValidTournamentConfig(data) {
+      return data.keys().hasAll([
+          'name', 'subtitle', 'tagline', 'standbyHeadline', 'standbyNote',
+          'prizePool', 'eventDate', 'venue',
+          'totalMatches', 'currentMatch', 'status', 'pointsTable', 'killPoint',
+          'liveVisible', 'stage', 'transitionType', 'lastPublishId', 'lastPublishedMatch',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'subtitle', 'tagline', 'standbyHeadline', 'standbyNote',
+          'prizePool', 'eventDate', 'venue',
+          'totalMatches', 'currentMatch', 'status', 'pointsTable', 'killPoint',
+          'liveVisible', 'stage', 'activeGroup', 'transitionType', 'lastPublishId', 'lastPublishedMatch',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.subtitle is string && data.subtitle.size() <= 160
+        && data.tagline is string && data.tagline.size() <= 160
+        && data.standbyHeadline is string && data.standbyHeadline.size() <= 80
+        && data.standbyNote is string && data.standbyNote.size() <= 240
+        && data.prizePool is string && data.prizePool.size() >= 1 && data.prizePool.size() <= 60
+        && data.eventDate is string && data.eventDate.size() >= 1 && data.eventDate.size() <= 80
+        && data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 120
+        && data.totalMatches is int && data.totalMatches >= 1 && data.totalMatches <= 30
+        && data.currentMatch is int && data.currentMatch >= 0 && data.currentMatch <= 30
+        && data.status in ['Upcoming', 'Live', 'Finished']
+        && data.pointsTable is map && data.pointsTable.size() <= 25
+        && data.killPoint is number && data.killPoint >= 0 && data.killPoint <= 20
+        && data.liveVisible is bool
+        && data.stage in ['Qualifier', 'Final']
+        && (!('activeGroup' in data) || data.activeGroup in ['ALL', 'A', 'B'])
+        && data.transitionType in ['chicken_dinner', 'stinger', 'leaderboard_sweep']
+        && data.lastPublishId is string && data.lastPublishId.size() <= 64
+        && data.lastPublishedMatch is int && data.lastPublishedMatch >= 0 && data.lastPublishedMatch <= 30
+        && data.updatedAt is timestamp && data.updatedAt == request.time
+        && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 120
+        && data.updatedBy == request.auth.token.email;
+    }
+
+    function isValidTeam(data) {
+      return data.keys().hasAll(['name', 'tag', 'logoUrl', 'players', 'slot', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'tag', 'logoUrl', 'players', 'slot', 'group', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.tag is string && data.tag.size() >= 1 && data.tag.size() <= 8 && data.tag.matches('^[A-Za-z0-9_\\-]+$')
+        && data.logoUrl is string && data.logoUrl.size() <= 500
+        && data.players is list && data.players.size() <= 4
+        && (data.players.size() == 0 || (data.players[0] is string && data.players[0].size() <= 40))
+        && data.slot is int && data.slot >= 1 && data.slot <= 25
+        && (!('group' in data) || data.group in ['A', 'B'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll(['matchNumber', 'mapName', 'results', 'publishedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['matchNumber', 'mapName', 'results', 'publishedBy', 'group', 'createdAt', 'updatedAt'])
+        && data.matchNumber is int && data.matchNumber >= 1 && data.matchNumber <= 30
+        && data.mapName is string && data.mapName.size() <= 40
+        && (!('group' in data) || data.group in ['ALL', 'A', 'B'])
+        && data.results is list && data.results.size() <= 20
+        && (data.results.size() == 0 || (
+          data.results[0] is map
+          && data.results[0].keys().hasAll(['teamId', 'placement', 'kills', 'placementPts', 'killPts', 'total'])
+          && data.results[0].keys().hasOnly(['teamId', 'placement', 'kills', 'placementPts', 'killPts', 'total'])
+          && isValidId(data.results[0].teamId)
+          && data.results[0].placement is int && data.results[0].placement >= 1 && data.results[0].placement <= 20
+          && data.results[0].kills is int && data.results[0].kills >= 0 && data.results[0].kills <= 100
+          && data.results[0].placementPts is number && data.results[0].placementPts >= 0 && data.results[0].placementPts <= 100
+          && data.results[0].killPts is number && data.results[0].killPts >= 0 && data.results[0].killPts <= 200
+          && data.results[0].total is number && data.results[0].total >= 0 && data.results[0].total <= 300
+        ))
+        && data.publishedBy is string && data.publishedBy.size() >= 3 && data.publishedBy.size() <= 120
+        && data.publishedBy == request.auth.token.email
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidStanding(data, teamId) {
+      return data.keys().hasAll([
+          'teamId', 'teamName', 'teamTag', 'logoUrl', 'players', 'slot',
+          'matchesPlayed', 'placementPoints', 'killPoints', 'totalPoints',
+          'totalKills', 'chickenDinners', 'lastMatchDelta', 'lastMatchPlacement',
+          'lastMatchKills', 'isLatestWinner', 'rank', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'teamId', 'teamName', 'teamTag', 'logoUrl', 'players', 'slot', 'group',
+          'matchesPlayed', 'placementPoints', 'killPoints', 'totalPoints',
+          'totalKills', 'chickenDinners', 'lastMatchDelta', 'lastMatchPlacement',
+          'lastMatchKills', 'isLatestWinner', 'rank', 'updatedAt'
+        ])
+        && data.teamId == teamId
+        && isValidId(data.teamId)
+        && data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 60
+        && data.teamTag is string && data.teamTag.size() >= 1 && data.teamTag.size() <= 8
+        && data.logoUrl is string && data.logoUrl.size() <= 500
+        && data.players is list && data.players.size() <= 4
+        && (data.players.size() == 0 || (data.players[0] is string && data.players[0].size() <= 40))
+        && data.slot is int && data.slot >= 1 && data.slot <= 25
+        && (!('group' in data) || data.group in ['A', 'B'])
+        && data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 30
+        && data.placementPoints is number && data.placementPoints >= 0 && data.placementPoints <= 2000
+        && data.killPoints is number && data.killPoints >= 0 && data.killPoints <= 2000
+        && data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 4000
+        && data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 2000
+        && data.chickenDinners is int && data.chickenDinners >= 0 && data.chickenDinners <= 30
+        && data.lastMatchDelta is number && data.lastMatchDelta >= 0 && data.lastMatchDelta <= 200
+        && data.lastMatchPlacement is int && data.lastMatchPlacement >= 0 && data.lastMatchPlacement <= 20
+        && data.lastMatchKills is int && data.lastMatchKills >= 0 && data.lastMatchKills <= 100
+        && data.isLatestWinner is bool
+        && data.rank is int && data.rank >= 1 && data.rank <= 50
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data, email) {
+      return data.keys().hasAll(['email', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'addedBy', 'createdAt'])
+        && data.email is string && data.email == email && isValidEmailKey(data.email)
+        && data.addedBy is string && data.addedBy.size() >= 3 && data.addedBy.size() <= 120
+        && data.addedBy == request.auth.token.email
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'details', 'actorEmail', 'createdAt'])
+        && data.keys().hasOnly(['action', 'details', 'actorEmail', 'createdAt'])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 400
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 120
+        && data.actorEmail == request.auth.token.email
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // Public broadcast collections (read-only to public, write-only by verified admins)
+    match /tournament/{docId} {
+      allow get: if isValidId(docId) && docId == 'config';
+      allow list: if true;
+      allow create: if isValidId(docId) && docId == 'config' && isAdmin() && isValidTournamentConfig(incoming());
+      allow update: if isValidId(docId) && docId == 'config' && isAdmin() && isValidTournamentConfig(incoming());
+      allow delete: if isValidId(docId) && docId == 'config' && isAdmin();
+    }
+
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId);
+      allow list: if true;
+      allow create: if isValidId(teamId) && isAdmin() && isValidTeam(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(teamId) && isAdmin() && isValidTeam(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tag', 'logoUrl', 'players', 'slot', 'group', 'updatedAt']);
+      allow delete: if isValidId(teamId) && isAdmin();
+    }
+
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if true;
+      allow create: if isValidId(matchId) && isAdmin() && isValidMatch(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(matchId) && isAdmin() && isValidMatch(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['matchNumber', 'mapName', 'group', 'results', 'publishedBy', 'updatedAt']);
+      allow delete: if isValidId(matchId) && isAdmin();
+    }
+
+    match /standings/{teamId} {
+      allow get: if isValidId(teamId);
+      allow list: if true;
+      allow create: if isValidId(teamId) && isAdmin() && isValidStanding(incoming(), teamId);
+      allow update: if isValidId(teamId) && isAdmin() && isValidStanding(incoming(), teamId);
+      allow delete: if isValidId(teamId) && isAdmin();
+    }
+
+    // PII-isolated admin allowlist
+    match /admins/{email} {
+      allow get: if isValidEmailKey(email) && isVerifiedUser() && (request.auth.token.email == email || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidEmailKey(email) && isAdmin() && isValidAdminUser(incoming(), email);
+      allow update: if false;
+      allow delete: if isValidEmailKey(email) && isAdmin() && email != 'parkarsaad350@gmail.com';
+    }
+
+    // Admin audit trail (append-only, deletable only by admin on tournament reset)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming());
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+  }
+}

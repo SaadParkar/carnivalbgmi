@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -15,11 +15,14 @@ import {
   Eye,
   EyeOff,
   History,
+  Lock,
   LogOut,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trophy,
+  User as UserIcon,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -28,7 +31,6 @@ import {
   OperationType,
   auth,
   db,
-  googleProvider,
   handleFirestoreError,
 } from '../services/firebase';
 import {
@@ -46,13 +48,25 @@ import type {
   TournamentConfig,
   TournamentStage,
 } from '../types/tournament';
-import { DEFAULT_TOURNAMENT_CONFIG, compareStandings, normalizeActiveGroup } from '../utils/scoring';
+import {
+  DEFAULT_ADMIN_ID,
+  formatAdminDisplayId,
+  resolveAdminLoginEmail,
+} from '../utils/adminAuth';
+import {
+  DEFAULT_POINTS_TABLE,
+  DEFAULT_TOURNAMENT_CONFIG,
+  compareStandings,
+  getPlacementPoints,
+  normalizeActiveGroup,
+} from '../utils/scoring';
 import { AuditLogPanel } from './admin/AuditLogPanel';
 import { MatchEntryPanel } from './admin/MatchEntryPanel';
 import { SettingsAndExportPanel } from './admin/SettingsAndExportPanel';
 import { TeamManagementPanel } from './admin/TeamManagementPanel';
+import { WinnerControlPanel } from './admin/WinnerControlPanel';
 
-type AdminTab = 'matches' | 'teams' | 'settings' | 'audit';
+type AdminTab = 'matches' | 'teams' | 'settings' | 'audit' | 'winner';
 
 interface AdminDashboardProps {
   onNavigateLive: () => void;
@@ -64,6 +78,10 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [adminIdentifier, setAdminIdentifier] = useState(DEFAULT_ADMIN_ID);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('matches');
   const [config, setConfig] = useState<TournamentConfig>(DEFAULT_TOURNAMENT_CONFIG);
@@ -75,6 +93,8 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
   const [dbLoaded, setDbLoaded] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [seeding, setSeeding] = useState(false);
+  const [applying10Pt, setApplying10Pt] = useState(false);
+  const migrated10PtRef = useRef(false);
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -97,7 +117,8 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
       setCheckingAuth(true);
       try {
         const ok = await checkAdminAuthorization(nextUser.email);
-        setIsAuthorized(ok && Boolean(nextUser.emailVerified));
+        const isPasswordProvider = nextUser.providerData.some((p) => p.providerId === 'password');
+        setIsAuthorized(ok && (Boolean(nextUser.emailVerified) || isPasswordProvider));
       } catch (err) {
         setIsAuthorized(false);
         setAuthError(err instanceof Error ? err.message : 'Authorization check failed.');
@@ -186,19 +207,60 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
     };
   }, [authReady, user, isAuthorized]);
 
-  const handleGoogleSignIn = async () => {
+  // Automatically upgrade legacy 15-pt Firestore config to Official BGMI 10-Point System
+  useEffect(() => {
+    if (!dbLoaded || !isAuthorized || !user?.email || migrated10PtRef.current) return;
+    if (getPlacementPoints(1, config.pointsTable) === 15) {
+      migrated10PtRef.current = true;
+      void saveTournamentConfig(
+        { ...config, pointsTable: { ...DEFAULT_POINTS_TABLE }, killPoint: 1 },
+        user.email,
+        'Updated scoring to Official BGMI 10-Point System (10,6,5,4,3,2,1,1 + 1 pt/kill)',
+        { teams, matches }
+      )
+        .then(() => {
+          showToast('Updated scoring to BGMI 10-Pt System (1st = 10 pts)', 'success');
+        })
+        .catch(() => {
+          migrated10PtRef.current = false;
+        });
+    }
+  }, [dbLoaded, isAuthorized, user?.email, config, teams, matches]);
+
+  const handleManualSignIn = async (e: FormEvent) => {
+    e.preventDefault();
     setAuthError(null);
+    const resolvedEmail = resolveAdminLoginEmail(adminIdentifier);
+    if (!resolvedEmail || !adminPassword) {
+      setAuthError('Enter both Admin ID and password.');
+      return;
+    }
+
+    setSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithEmailAndPassword(auth, resolvedEmail, adminPassword);
+      setAdminPassword('');
     } catch (err) {
       const code = typeof err === 'object' && err && 'code' in err ? String((err as { code?: string }).code) : '';
-      if (code === 'auth/popup-blocked') {
-        setAuthError('Browser blocked the sign-in popup. Allow popups for this site or open Admin in a regular browser tab.');
-      } else if (code === 'auth/unauthorized-domain') {
-        setAuthError(`Domain "${window.location.hostname}" is not added to Firebase Authentication -> Settings -> Authorized domains.`);
+      if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          'Email/Password login is not enabled yet in Firebase Console -> Authentication -> Sign-in method.'
+        );
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setAuthError('Invalid Admin ID or password. Please verify your credentials and try again.');
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError('Too many failed attempts. Wait a minute before trying again.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('Network error while signing in. Check your internet connection.');
       } else {
-        setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+        setAuthError(err instanceof Error ? err.message : 'Admin sign-in failed.');
       }
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -273,6 +335,24 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
     }
   };
 
+  const handleApplyOfficial10Pt = async () => {
+    if (!user?.email || applying10Pt) return;
+    setApplying10Pt(true);
+    try {
+      await saveTournamentConfig(
+        { ...config, pointsTable: { ...DEFAULT_POINTS_TABLE }, killPoint: 1 },
+        user.email,
+        'Applied Official BGMI 10-Point System (10,6,5,4,3,2,1,1 + 1 pt/kill)',
+        { teams, matches }
+      );
+      showToast('Applied 10-Point System (1st = 10 pts, 1 pt/kill) & recalculated standings', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to apply 10-point system', 'error');
+    } finally {
+      setApplying10Pt(false);
+    }
+  };
+
   // Auth loading state
   if (!authReady || checkingAuth) {
     return (
@@ -285,11 +365,11 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
     );
   }
 
-  // Unauthenticated gate
+  // Unauthenticated gate (Manual Admin ID & Password login)
   if (!user) {
     return (
       <div className="min-h-screen bg-[#0B0D12] text-neutral-100 flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl border border-neutral-800 bg-neutral-900/90 p-7 space-y-6 shadow-2xl">
+        <div className="max-w-md w-full rounded-2xl border border-neutral-800 bg-neutral-900/95 p-7 space-y-6 shadow-2xl">
           <div className="flex items-center gap-3">
             <img
               src="/assets/aistudio/CEWHITE_cf95a697.png"
@@ -303,32 +383,98 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
           </div>
 
           <p className="text-sm text-neutral-300 leading-relaxed">
-            Sign in with an authorized organizer Google account to manage squads, enter match placements, and publish live standings.
+            Enter your organizer Admin ID and password to manage squads, enter match placements, and publish live standings.
           </p>
 
           {authError && (
-            <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300">
+            <div
+              role="alert"
+              data-testid="admin-auth-error"
+              className="rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300"
+            >
               {authError}
             </div>
           )}
 
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              className="w-full py-3 px-4 rounded-xl bg-[#E6007E] hover:bg-pink-500 text-white font-bold text-sm transition-colors flex items-center justify-center gap-2"
-            >
-              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              Sign in with Google
-            </button>
-            <button
-              type="button"
-              onClick={onNavigateLive}
-              className="w-full py-2.5 px-4 rounded-xl border border-neutral-700 hover:bg-neutral-800 text-neutral-300 text-xs font-semibold transition-colors"
-            >
-              Return to Public Live Display
-            </button>
-          </div>
+          <form onSubmit={handleManualSignIn} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="admin-id-input" className="block text-xs font-semibold text-neutral-300">
+                Admin ID
+              </label>
+              <div className="relative">
+                <UserIcon
+                  className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="admin-id-input"
+                  data-testid="admin-id-input"
+                  type="text"
+                  autoComplete="username"
+                  value={adminIdentifier}
+                  onChange={(e) => setAdminIdentifier(e.target.value)}
+                  placeholder="carnivaladmin"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-neutral-950 border border-neutral-700 focus:border-[#E6007E] focus:outline-none text-sm text-white placeholder:text-neutral-600"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="admin-password-input" className="block text-xs font-semibold text-neutral-300">
+                Password
+              </label>
+              <div className="relative">
+                <Lock
+                  className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="admin-password-input"
+                  data-testid="admin-password-input"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  autoFocus
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="Enter admin password"
+                  className="w-full pl-9 pr-10 py-2.5 rounded-xl bg-neutral-950 border border-neutral-700 focus:border-[#E6007E] focus:outline-none text-sm text-white placeholder:text-neutral-600"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-neutral-400 hover:text-white"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="submit"
+                data-testid="admin-login-submit"
+                disabled={signingIn}
+                className="w-full py-3 px-4 rounded-xl bg-[#E6007E] hover:bg-pink-500 disabled:opacity-60 text-white font-bold text-sm transition-colors flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                {signingIn ? 'Signing in...' : 'Sign In to Admin Desk'}
+              </button>
+              <button
+                type="button"
+                onClick={onNavigateLive}
+                className="w-full py-2.5 px-4 rounded-xl border border-neutral-700 hover:bg-neutral-800 text-neutral-300 text-xs font-semibold transition-colors"
+              >
+                Return to Public Live Display
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     );
@@ -372,6 +518,7 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
     { id: 'teams', label: `Teams (${teams.length}/40)`, icon: Users },
     { id: 'settings', label: 'Settings & Export', icon: Settings },
     { id: 'audit', label: 'Audit Log', icon: History },
+    { id: 'winner', label: 'Winner Reveal', icon: Trophy },
   ];
 
   return (
@@ -446,7 +593,7 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
             </div>
           </div>
           <div className="text-xs text-neutral-400 truncate" title={user.email || ''}>
-            {user.email}
+            Admin: <span className="text-neutral-200 font-semibold">{formatAdminDisplayId(user.email)}</span>
           </div>
           <button
             type="button"
@@ -578,6 +725,27 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 space-y-5 max-w-[1440px] w-full mx-auto">
+          {/* Prompt to apply Official 10-Point System if Firestore still uses another table */}
+          {dbLoaded && (getPlacementPoints(1, config.pointsTable) !== 10 || config.killPoint !== 1) && (
+            <div className="rounded-xl border border-pink-500/50 bg-pink-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-neutral-200">
+                <strong className="text-pink-300">
+                  Scoring mismatch (1st = {getPlacementPoints(1, config.pointsTable)} pts, Kill = {config.killPoint} pt):
+                </strong>{' '}
+                Switch your live database to the BGMI Official 10-Point System (10, 6, 5, 4, 3, 2, 1, 1 + 1 pt/kill).
+              </div>
+              <button
+                type="button"
+                onClick={handleApplyOfficial10Pt}
+                disabled={applying10Pt}
+                className="px-4 py-2 rounded-lg bg-[#E6007E] hover:bg-pink-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                {applying10Pt ? 'Updating...' : 'Apply 10-Pt System (1st = 10 pts)'}
+              </button>
+            </div>
+          )}
+
           {/* Prompt to seed Firestore if empty */}
           {dbLoaded && teams.length === 0 && (
             <div className="rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -629,6 +797,16 @@ export function AdminDashboard({ onNavigateLive }: AdminDashboardProps) {
           )}
 
           {activeTab === 'audit' && <AuditLogPanel logs={auditLogs} />}
+
+          {activeTab === 'winner' && (
+            <WinnerControlPanel
+              config={config}
+              teams={teams}
+              standings={standings}
+              actorEmail={user.email || ''}
+              onToast={showToast}
+            />
+          )}
         </main>
       </div>
 

@@ -6,6 +6,8 @@ export type PublishTransitionType = 'chicken_dinner' | 'stinger' | 'leaderboard_
 
 export type PointsTable = Record<string, number>;
 
+export type WinnerCeremonyMode = 'fullscreen' | 'banner';
+
 export interface TournamentConfig {
   name: string;
   subtitle: string;
@@ -26,6 +28,13 @@ export interface TournamentConfig {
   transitionType: PublishTransitionType;
   lastPublishId: string;
   lastPublishedMatch: number;
+  winnerTeamId?: string;
+  winnerTeamName?: string;
+  winnerTeamTag?: string;
+  winnerTitle?: string;
+  winnerShowOnLive?: boolean;
+  winnerCeremonyMode?: WinnerCeremonyMode;
+  winnerAnnounceId?: string;
   updatedAt?: unknown;
   updatedBy?: string;
 }

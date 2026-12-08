@@ -32,13 +32,25 @@ service cloud.firestore {
       return email is string && email.size() >= 3 && email.size() <= 120 && email.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
     }
 
+    function isPasswordDeskAdmin() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email == 'carnivaladmin@coreegin.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+        );
+    }
+
     function isAdmin() {
-      return isVerifiedUser()
+      return (
+        isVerifiedUser()
         && request.auth.token.email is string
         && (
           request.auth.token.email == 'parkarsaad350@gmail.com'
           || exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
-        );
+        )
+      ) || isPasswordDeskAdmin();
     }
 
     // Validation helpers (Anti-Update-Gap)
@@ -55,6 +67,8 @@ service cloud.firestore {
           'prizePool', 'eventDate', 'venue',
           'totalMatches', 'currentMatch', 'status', 'pointsTable', 'killPoint',
           'liveVisible', 'stage', 'activeGroup', 'transitionType', 'lastPublishId', 'lastPublishedMatch',
+          'winnerTeamId', 'winnerTeamName', 'winnerTeamTag', 'winnerTitle',
+          'winnerShowOnLive', 'winnerCeremonyMode', 'winnerAnnounceId',
           'updatedAt', 'updatedBy'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -76,6 +90,13 @@ service cloud.firestore {
         && data.transitionType in ['chicken_dinner', 'stinger', 'leaderboard_sweep']
         && data.lastPublishId is string && data.lastPublishId.size() <= 64
         && data.lastPublishedMatch is int && data.lastPublishedMatch >= 0 && data.lastPublishedMatch <= 30
+        && (!('winnerTeamId' in data) || (data.winnerTeamId is string && data.winnerTeamId.size() <= 128))
+        && (!('winnerTeamName' in data) || (data.winnerTeamName is string && data.winnerTeamName.size() <= 80))
+        && (!('winnerTeamTag' in data) || (data.winnerTeamTag is string && data.winnerTeamTag.size() <= 12))
+        && (!('winnerTitle' in data) || (data.winnerTitle is string && data.winnerTitle.size() <= 80))
+        && (!('winnerShowOnLive' in data) || data.winnerShowOnLive is bool)
+        && (!('winnerCeremonyMode' in data) || data.winnerCeremonyMode in ['fullscreen', 'banner'])
+        && (!('winnerAnnounceId' in data) || (data.winnerAnnounceId is string && data.winnerAnnounceId.size() <= 64))
         && data.updatedAt is timestamp && data.updatedAt == request.time
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 120
         && data.updatedBy == request.auth.token.email;
@@ -107,7 +128,7 @@ service cloud.firestore {
           && data.results[0].keys().hasAll(['teamId', 'placement', 'kills', 'placementPts', 'killPts', 'total'])
           && data.results[0].keys().hasOnly(['teamId', 'placement', 'kills', 'placementPts', 'killPts', 'total'])
           && isValidId(data.results[0].teamId)
-          && data.results[0].placement is int && data.results[0].placement >= 1 && data.results[0].placement <= 20
+          && data.results[0].placement is int && data.results[0].placement >= 0 && data.results[0].placement <= 20
           && data.results[0].kills is int && data.results[0].kills >= 0 && data.results[0].kills <= 100
           && data.results[0].placementPts is number && data.results[0].placementPts >= 0 && data.results[0].placementPts <= 100
           && data.results[0].killPts is number && data.results[0].killPts >= 0 && data.results[0].killPts <= 200
@@ -213,11 +234,11 @@ service cloud.firestore {
 
     // PII-isolated admin allowlist
     match /admins/{email} {
-      allow get: if isValidEmailKey(email) && isVerifiedUser() && (request.auth.token.email == email || isAdmin());
+      allow get: if isValidEmailKey(email) && (isAdmin() || (isVerifiedUser() && request.auth.token.email == email));
       allow list: if isAdmin();
       allow create: if isValidEmailKey(email) && isAdmin() && isValidAdminUser(incoming(), email);
       allow update: if false;
-      allow delete: if isValidEmailKey(email) && isAdmin() && email != 'parkarsaad350@gmail.com';
+      allow delete: if isValidEmailKey(email) && isAdmin() && email != 'parkarsaad350@gmail.com' && email != 'carnivaladmin@coreegin.com';
     }
 
     // Admin audit trail (append-only, deletable only by admin on tournament reset)

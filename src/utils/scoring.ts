@@ -104,6 +104,13 @@ export const DEFAULT_TOURNAMENT_CONFIG: TournamentConfig = {
   transitionType: 'chicken_dinner',
   lastPublishId: 'seed_initial',
   lastPublishedMatch: 3,
+  winnerTeamId: '',
+  winnerTeamName: '',
+  winnerTeamTag: '',
+  winnerTitle: 'GRAND CHAMPIONS · COLLEGE CARNIVAL 2026',
+  winnerShowOnLive: false,
+  winnerCeremonyMode: 'fullscreen',
+  winnerAnnounceId: '',
 };
 
 export function getPlacementPoints(placement: number, pointsTable: PointsTable): number {
@@ -154,13 +161,22 @@ export function validateMatchEntries(
     const rawPlacement = entry.placement.trim();
     const rawKills = entry.kills.trim();
 
-    // Skip completely blank row only if both placement & kills are empty (team did not play)
+    // Skip untouched blank row (no placement and blank/0 kills)
     if (rawPlacement === '' && (rawKills === '' || rawKills === '0')) {
       continue;
     }
 
-    if (rawPlacement === '') {
-      errors.push(`Team "${entry.teamId}" has kills entered without a placement.`);
+    const killsNum = rawKills === '' ? 0 : Number(rawKills);
+    if (!Number.isInteger(killsNum) || killsNum < 0 || killsNum > 100) {
+      errors.push(
+        `Kills "${entry.kills}"${rawPlacement ? ` for placement #${rawPlacement}` : ''} must be an integer between 0 and 100.`
+      );
+      continue;
+    }
+
+    // Allow kills-only entry when placement is omitted or explicitly 0
+    if (rawPlacement === '' || rawPlacement === '0') {
+      parsedResults.push(calculateMatchEntry(entry.teamId, 0, killsNum, pointsTable, killPoint));
       continue;
     }
 
@@ -176,20 +192,21 @@ export function validateMatchEntries(
       seenPlacements.set(placementNum, entry.teamId);
     }
 
-    const killsNum = rawKills === '' ? 0 : Number(rawKills);
-    if (!Number.isInteger(killsNum) || killsNum < 0 || killsNum > 100) {
-      errors.push(`Kills "${entry.kills}" for placement #${placementNum} must be an integer between 0 and 100.`);
-      continue;
-    }
-
     parsedResults.push(calculateMatchEntry(entry.teamId, placementNum, killsNum, pointsTable, killPoint));
   }
 
   if (parsedResults.length === 0 && errors.length === 0) {
-    errors.push('Enter placement and kill data for at least one team before publishing.');
+    errors.push('Enter placement or kill data for at least one team before publishing.');
   }
 
-  parsedResults.sort((a, b) => a.placement - b.placement);
+  // Keep placed teams ordered #1..#20 first, followed by kills-only entries (placement = 0) sorted by total/kills desc
+  parsedResults.sort((a, b) => {
+    if (a.placement > 0 && b.placement > 0) return a.placement - b.placement;
+    if (a.placement > 0) return -1;
+    if (b.placement > 0) return 1;
+    if (b.total !== a.total) return b.total - a.total;
+    return b.kills - a.kills;
+  });
 
   return {
     valid: errors.length === 0,
@@ -485,3 +502,56 @@ export function buildStandingsCsv(standings: Standing[]): string {
 
   return [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\n');
 }
+
+export interface WinnerShowcaseDetails {
+  teamName: string;
+  teamTag: string;
+  logoUrl: string;
+  players: string[];
+  standing: Standing | null;
+  title: string;
+}
+
+export function resolveWinnerShowcase(
+  config: Pick<
+    TournamentConfig,
+    'winnerTeamId' | 'winnerTeamName' | 'winnerTeamTag' | 'winnerTitle' | 'winnerShowOnLive'
+  >,
+  teams: Team[],
+  standings: Standing[]
+): WinnerShowcaseDetails | null {
+  const rawName = (config.winnerTeamName || '').trim();
+  const rawId = (config.winnerTeamId || '').trim();
+  if (!config.winnerShowOnLive || (!rawName && !rawId)) return null;
+
+  const matchedTeam =
+    (rawId ? teams.find((t) => t.id === rawId) : undefined) ||
+    (rawName ? teams.find((t) => t.name.toLowerCase() === rawName.toLowerCase()) : undefined);
+
+  const matchedStanding =
+    (rawId ? standings.find((s) => s.teamId === rawId) : undefined) ||
+    (rawName
+      ? standings.find((s) => s.teamName.toLowerCase() === rawName.toLowerCase())
+      : undefined) ||
+    null;
+
+  const teamName = rawName || matchedStanding?.teamName || matchedTeam?.name || '';
+  if (!teamName) return null;
+
+  return {
+    teamName,
+    teamTag:
+      (config.winnerTeamTag || '').trim().toUpperCase() ||
+      matchedStanding?.teamTag ||
+      matchedTeam?.tag ||
+      'WIN',
+    logoUrl: matchedTeam?.logoUrl || matchedStanding?.logoUrl || '',
+    players: matchedTeam?.players?.length
+      ? matchedTeam.players
+      : matchedStanding?.players || [],
+    standing: matchedStanding,
+    title:
+      (config.winnerTitle || '').trim() || 'GRAND CHAMPIONS · COLLEGE CARNIVAL 2026',
+  };
+}
+

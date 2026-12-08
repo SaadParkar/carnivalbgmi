@@ -79,7 +79,8 @@ export function MatchMatrixView({ standings, matches, totalMatches }: MatchMatri
                     >
                       <div className="font-bold">+{res.total}</div>
                       <div className="text-[10px] text-neutral-500">
-                        #{res.placement} · {res.kills}K
+                        {res.placement > 0 ? `#${res.placement} · ` : ''}
+                        {res.kills}K
                       </div>
                     </td>
                   );

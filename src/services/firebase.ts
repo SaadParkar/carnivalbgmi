@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -30,8 +30,6 @@ try {
 
 export const db = dbInstance;
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const FIREBASE_CONNECTION_INFO = {
   projectId: firebaseConfig.projectId,
@@ -39,6 +37,7 @@ export const FIREBASE_CONNECTION_INFO = {
 };
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'parkarsaad350@gmail.com';
+export const DESK_ADMIN_EMAIL = 'carnivaladmin@coreegin.com';
 
 export enum OperationType {
   CREATE = 'create',

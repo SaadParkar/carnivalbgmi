@@ -248,3 +248,101 @@ test('filterTournamentByGroup isolates Group A and Group B teams, matches, and r
   assert.equal(groupB.standings[0].teamId, 'b1');
   assert.equal(groupB.standings[0].totalPoints, 18);
 });
+
+test('validateMatchEntries accepts kills-only entries without placement and updates standings', () => {
+  const result = validateMatchEntries(
+    [
+      { teamId: 't1', placement: '1', kills: '4' },
+      { teamId: 't2', placement: '', kills: '7' },
+      { teamId: 't3', placement: '0', kills: '5' },
+      { teamId: 't4', placement: '', kills: '0' },
+    ],
+    DEFAULT_POINTS_TABLE,
+    1,
+    20
+  );
+
+  assert.equal(result.valid, true);
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.parsedResults.length, 3);
+  assert.equal(result.parsedResults[0].teamId, 't1');
+  assert.equal(result.parsedResults[0].total, 14);
+  assert.equal(result.parsedResults[1].teamId, 't2');
+  assert.equal(result.parsedResults[1].placement, 0);
+  assert.equal(result.parsedResults[1].placementPts, 0);
+  assert.equal(result.parsedResults[1].killPts, 7);
+  assert.equal(result.parsedResults[1].total, 7);
+  assert.equal(result.parsedResults[2].teamId, 't3');
+  assert.equal(result.parsedResults[2].total, 5);
+
+  const standings = computeStandings(
+    [
+      { id: 't1', name: 'One', tag: 'ONE', logoUrl: '', players: [], slot: 1, group: 'A' },
+      { id: 't2', name: 'Two', tag: 'TWO', logoUrl: '', players: [], slot: 2, group: 'A' },
+      { id: 't3', name: 'Three', tag: 'THR', logoUrl: '', players: [], slot: 3, group: 'A' },
+      { id: 't4', name: 'Four', tag: 'FOU', logoUrl: '', players: [], slot: 4, group: 'A' },
+    ],
+    [{ id: 'match_1', matchNumber: 1, mapName: 'Erangel', results: result.parsedResults }]
+  );
+
+  assert.equal(standings[0].teamId, 't1');
+  assert.equal(standings[1].teamId, 't2');
+  assert.equal(standings[1].totalPoints, 7);
+  assert.equal(standings[1].totalKills, 7);
+  assert.equal(standings[1].isLatestWinner, false);
+  assert.equal(standings[2].teamId, 't3');
+  assert.equal(standings[2].totalPoints, 5);
+  assert.equal(standings[3].teamId, 't4');
+  assert.equal(standings[3].matchesPlayed, 0);
+});
+
+test('resolveWinnerShowcase resolves registered squad, custom team name, and hidden state', async () => {
+  const { resolveWinnerShowcase } = await import('./scoring');
+  const standings = computeStandings(sampleTeams.slice(0, 2), [
+    {
+      id: 'match_1',
+      matchNumber: 1,
+      mapName: 'Erangel',
+      results: [calculateMatchEntry('t1', 1, 6, DEFAULT_POINTS_TABLE, 1)],
+    },
+  ]);
+
+  assert.equal(
+    resolveWinnerShowcase(
+      { winnerShowOnLive: false, winnerTeamId: 't1', winnerTeamName: 'Team One' },
+      sampleTeams,
+      standings
+    ),
+    null
+  );
+
+  const fromSquad = resolveWinnerShowcase(
+    {
+      winnerShowOnLive: true,
+      winnerTeamId: 't1',
+      winnerTeamName: 'SIES Phantoms',
+      winnerTitle: 'GRAND CHAMPIONS',
+    },
+    sampleTeams,
+    standings
+  );
+  assert.ok(fromSquad);
+  assert.equal(fromSquad.teamName, 'SIES Phantoms');
+  assert.equal(fromSquad.standing?.totalPoints, 16);
+
+  const customOnly = resolveWinnerShowcase(
+    {
+      winnerShowOnLive: true,
+      winnerTeamName: 'Custom Squad X',
+      winnerTeamTag: 'csx',
+    },
+    sampleTeams,
+    standings
+  );
+  assert.ok(customOnly);
+  assert.equal(customOnly.teamName, 'Custom Squad X');
+  assert.equal(customOnly.teamTag, 'CSX');
+  assert.equal(customOnly.standing, null);
+});
+
+

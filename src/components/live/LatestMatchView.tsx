@@ -27,8 +27,14 @@ export function LatestMatchView({ matches, teams }: LatestMatchViewProps) {
     );
   }
 
-  const orderedResults = [...latest.results].sort((a, b) => a.placement - b.placement);
-  const winner = orderedResults[0];
+  const orderedResults = [...latest.results].sort((a, b) => {
+    if (a.placement > 0 && b.placement > 0) return a.placement - b.placement;
+    if (a.placement > 0) return -1;
+    if (b.placement > 0) return 1;
+    if (b.total !== a.total) return b.total - a.total;
+    return b.kills - a.kills;
+  });
+  const winner = orderedResults.find((r) => r.placement === 1) ?? null;
   const winnerTeam = winner ? teamMap.get(winner.teamId) : null;
 
   return (
@@ -128,7 +134,7 @@ export function LatestMatchView({ matches, teams }: LatestMatchViewProps) {
                 }`}
               >
                 <div className="text-center font-esports font-bold text-sm text-[#141418]">
-                  #{String(res.placement).padStart(2, '0')}
+                  {res.placement > 0 ? `#${String(res.placement).padStart(2, '0')}` : '—'}
                 </div>
                 <div className="flex items-center gap-2.5 min-w-0 pr-2">
                   <TeamBadge tag={team.tag} name={team.name} logoUrl={team.logoUrl} size="sm" />

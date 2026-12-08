@@ -16,6 +16,7 @@ import {
   createOrUpdateScheduledMatch,
   deleteMatchAndRecompute,
   publishMatchAndStandings,
+  saveTournamentConfig,
 } from '../../services/tournamentService';
 import type {
   ActiveGroupFilter,
@@ -26,6 +27,7 @@ import type {
   TournamentConfig,
 } from '../../types/tournament';
 import {
+  DEFAULT_POINTS_TABLE,
   calculateMatchEntry,
   computeStandings,
   getPlacementPoints,
@@ -161,7 +163,7 @@ export function MatchEntryPanel({
           const found = existingMatch?.results.find((r) => r.teamId === team.id);
           return {
             teamId: team.id,
-            placement: found ? String(found.placement) : '',
+            placement: found && found.placement > 0 ? String(found.placement) : '',
             kills: found ? String(found.kills) : '0',
           };
         });
@@ -170,7 +172,7 @@ export function MatchEntryPanel({
         const found = existingMatch?.results.find((r) => r.teamId === team.id);
         return {
           teamId: team.id,
-          placement: found ? String(found.placement) : '',
+          placement: found && found.placement > 0 ? String(found.placement) : '',
           kills: found ? String(found.kills) : '0',
         };
       });
@@ -306,7 +308,7 @@ export function MatchEntryPanel({
     const counts = new Map<string, number>();
     for (const e of entries) {
       const p = e.placement.trim();
-      if (p !== '') counts.set(p, (counts.get(p) || 0) + 1);
+      if (p !== '' && p !== '0') counts.set(p, (counts.get(p) || 0) + 1);
     }
     const dups = new Set<string>();
     for (const [k, v] of counts.entries()) {
@@ -711,13 +713,41 @@ export function MatchEntryPanel({
 
           <div className="grid grid-cols-1 xl:grid-cols-[1.3fr_1fr] gap-4 items-start">
             <div className="rounded-xl border border-neutral-800 bg-neutral-900/80 overflow-hidden">
-              <div className="px-4 py-3 border-b border-neutral-800 flex items-center justify-between">
-                <h3 className="font-bold text-sm text-white">
-                  {matchGroup === 'ALL' ? '' : `Group ${matchGroup} · `}Match #{selectedMatch} · {mapName} Score Sheet ({scopedTeams.length} Teams)
-                </h3>
-                <span className="text-xs text-neutral-400 font-tabular">
-                  Kill Pt = {config.killPoint} · 1st = {getPlacementPoints(1, config.pointsTable)} pts
-                </span>
+              <div className="px-4 py-3 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-sm text-white">
+                    {matchGroup === 'ALL' ? '' : `Group ${matchGroup} · `}Match #{selectedMatch} · {mapName} Score Sheet ({scopedTeams.length} Teams)
+                  </h3>
+                  <div className="text-[11px] text-neutral-400 mt-0.5 font-tabular">
+                    Placement: 1st={getPlacementPoints(1, config.pointsTable)}, 2nd={getPlacementPoints(2, config.pointsTable)}, 3rd={getPlacementPoints(3, config.pointsTable)}, 4th={getPlacementPoints(4, config.pointsTable)}, 5th={getPlacementPoints(5, config.pointsTable)}, 6th={getPlacementPoints(6, config.pointsTable)}, 7th–8th={getPlacementPoints(7, config.pointsTable)} · Kill={config.killPoint} pt · Leave Place blank for kills-only
+                  </div>
+                </div>
+                {(getPlacementPoints(1, config.pointsTable) !== 10 || config.killPoint !== 1) && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={async () => {
+                      setSaving(true);
+                      try {
+                        await saveTournamentConfig(
+                          { ...config, pointsTable: { ...DEFAULT_POINTS_TABLE }, killPoint: 1 },
+                          actorEmail,
+                          'Applied Official BGMI 10-Point System (10,6,5,4,3,2,1,1 + 1 pt/kill)',
+                          { teams, matches }
+                        );
+                        onToast('Updated to 10-Point System (1st = 10 pts, 1 pt/kill)', 'success');
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Failed to update scoring', 'error');
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#e5c150] text-neutral-950 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Sparkles className="w-3 h-3" aria-hidden="true" />
+                    Switch to 10-Pt System
+                  </button>
+                )}
               </div>
 
               <div className="overflow-x-auto">
@@ -725,7 +755,7 @@ export function MatchEntryPanel({
                   <thead className="bg-neutral-950/90 text-[11px] uppercase tracking-wider text-neutral-400 border-b border-neutral-800">
                     <tr>
                       <th className="py-2.5 px-3">Team</th>
-                      <th className="py-2.5 px-2 w-24">Place (1-20)</th>
+                      <th className="py-2.5 px-2 w-24">Place (Opt)</th>
                       <th className="py-2.5 px-2 w-20">Kills</th>
                       <th className="py-2.5 px-2.5 text-right">Place Pts</th>
                       <th className="py-2.5 px-2.5 text-right">Kill Pts</th>
@@ -737,25 +767,44 @@ export function MatchEntryPanel({
                       const team = teamMap.get(entry.teamId);
                       if (!team) return null;
                       const slotNum = typeof team.slot === 'number' ? team.slot : idx + 1;
-                      const pNum = Number(entry.placement);
-                      const kNum = Number(entry.kills || '0');
-                      const validP = Number.isInteger(pNum) && pNum >= 1 && pNum <= 20;
-                      const validK = Number.isInteger(kNum) && kNum >= 0;
-                      const calc =
-                        validP && validK
+                      const rawP = entry.placement.trim();
+                      const rawK = entry.kills.trim();
+                      const pNum = Number(rawP);
+                      const kNum = rawK === '' ? 0 : Number(rawK);
+                      const maxP = Math.max(20, scopedTeams.length);
+                      const validK = Number.isInteger(kNum) && kNum >= 0 && kNum <= 100;
+                      const hasPlaced =
+                        rawP !== '' &&
+                        rawP !== '0' &&
+                        Number.isInteger(pNum) &&
+                        pNum >= 1 &&
+                        pNum <= maxP &&
+                        validK;
+                      const hasKillsOnly =
+                        (rawP === '' || rawP === '0') && validK && (kNum > 0 || rawP === '0');
+                      const calc = hasPlaced
+                        ? calculateMatchEntry(
+                            team.id,
+                            pNum,
+                            kNum,
+                            config.pointsTable,
+                            config.killPoint
+                          )
+                        : hasKillsOnly
                           ? calculateMatchEntry(
                               team.id,
-                              pNum,
+                              0,
                               kNum,
                               config.pointsTable,
                               config.killPoint
                             )
                           : null;
                       const isDup =
-                        entry.placement.trim() !== '' &&
-                        duplicatePlacements.has(entry.placement.trim());
+                        rawP !== '' &&
+                        rawP !== '0' &&
+                        duplicatePlacements.has(rawP);
                       const isNegKills =
-                        entry.kills.trim() !== '' && (!Number.isInteger(kNum) || kNum < 0);
+                        rawK !== '' && (!Number.isInteger(kNum) || kNum < 0 || kNum > 100);
 
                       return (
                         <tr
@@ -785,8 +834,8 @@ export function MatchEntryPanel({
                           <td className="py-2 px-2">
                             <input
                               type="number"
-                              min={1}
-                              max={20}
+                              min={0}
+                              max={maxP}
                               value={entry.placement}
                               aria-label={`${team.name} placement`}
                               onChange={(e) => updateEntry(team.id, 'placement', e.target.value)}

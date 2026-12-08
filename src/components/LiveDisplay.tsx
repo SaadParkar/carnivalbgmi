@@ -15,6 +15,11 @@ import { filterTournamentByGroup, normalizeActiveGroup } from '../utils/scoring'
 import { MarbleBackdrop } from './MarbleBackdrop';
 import { BroadcastSpotlightRail } from './live/BroadcastSpotlightRail';
 import { BroadcastTransitionOverlay } from './live/BroadcastTransitionOverlay';
+import {
+  ChampionBannerStrip,
+  ChampionCeremonyOverlay,
+  resolveChampionDetails,
+} from './live/ChampionCeremonyOverlay';
 import { LatestMatchView } from './live/LatestMatchView';
 import { MatchMatrixView } from './live/MatchMatrixView';
 import { OverallStandingsView } from './live/OverallStandingsView';
@@ -99,6 +104,15 @@ export function LiveDisplay({ onSecretAdminTrigger }: LiveDisplayProps) {
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [selectedGroup, setSelectedGroup] = useState<ActiveGroupFilter>('ALL');
   const [showIntro, setShowIntro] = useState<boolean>(() => !obsMode && !autostart);
+  const [dismissedWinnerKey, setDismissedWinnerKey] = useState<string | null>(null);
+  const [replayWinnerCeremony, setReplayWinnerCeremony] = useState<boolean>(false);
+
+  const winnerKey = config.winnerAnnounceId || config.winnerTeamName || '';
+  const hasActiveWinner = Boolean(resolveChampionDetails(config, teams, standings));
+  const isWinnerCeremonyOpen =
+    hasActiveWinner &&
+    (replayWinnerCeremony ||
+      (config.winnerCeremonyMode !== 'banner' && Boolean(winnerKey) && dismissedWinnerKey !== winnerKey));
 
   useEffect(() => {
     if (config.stage === 'Final') {
@@ -193,6 +207,16 @@ export function LiveDisplay({ onSecretAdminTrigger }: LiveDisplayProps) {
           teams={teams}
           onDismiss={dismissTransition}
         />
+        <ChampionCeremonyOverlay
+          config={config}
+          teams={teams}
+          standings={standings}
+          open={isWinnerCeremonyOpen}
+          onClose={() => {
+            if (winnerKey) setDismissedWinnerKey(winnerKey);
+            setReplayWinnerCeremony(false);
+          }}
+        />
 
         <div className="flex items-center justify-between rounded-xl bg-neutral-950/92 border border-[#E6007E]/50 px-4 py-2.5 text-white">
           <div className="flex items-center gap-3">
@@ -248,6 +272,18 @@ export function LiveDisplay({ onSecretAdminTrigger }: LiveDisplayProps) {
         matches={matches}
         teams={teams}
         onDismiss={dismissTransition}
+      />
+
+      {/* Grand Tournament Champion Celebration */}
+      <ChampionCeremonyOverlay
+        config={config}
+        teams={teams}
+        standings={standings}
+        open={isWinnerCeremonyOpen && !showIntro}
+        onClose={() => {
+          if (winnerKey) setDismissedWinnerKey(winnerKey);
+          setReplayWinnerCeremony(false);
+        }}
       />
 
       {/* Cinematic Intro Slate */}
@@ -474,6 +510,16 @@ export function LiveDisplay({ onSecretAdminTrigger }: LiveDisplayProps) {
             )}
           </div>
         </div>
+
+        {/* Persistent Animated Champion Banner (when winner is live) */}
+        {hasActiveWinner && (
+          <ChampionBannerStrip
+            config={config}
+            teams={teams}
+            standings={standings}
+            onReplay={() => setReplayWinnerCeremony(true)}
+          />
+        )}
 
         {/* Main Broadcast Viewport */}
         {loading ? (

@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  DESK_ADMIN_EMAIL,
   OperationType,
   db,
   handleFirestoreError,
@@ -85,6 +86,13 @@ function toConfigDocPayload(config: TournamentConfig, actorEmail: string) {
         : 'chicken_dinner',
     lastPublishId: (config.lastPublishId || '').slice(0, 64),
     lastPublishedMatch: Math.max(0, Math.min(30, Math.trunc(config.lastPublishedMatch || 0))),
+    winnerTeamId: (config.winnerTeamId || '').trim().slice(0, 128),
+    winnerTeamName: (config.winnerTeamName || '').trim().slice(0, 80),
+    winnerTeamTag: (config.winnerTeamTag || '').trim().toUpperCase().slice(0, 12),
+    winnerTitle: (config.winnerTitle ?? 'GRAND CHAMPIONS · COLLEGE CARNIVAL 2026').trim().slice(0, 80),
+    winnerShowOnLive: Boolean(config.winnerShowOnLive),
+    winnerCeremonyMode: config.winnerCeremonyMode === 'banner' ? 'banner' : 'fullscreen',
+    winnerAnnounceId: (config.winnerAnnounceId || '').trim().slice(0, 64),
     updatedAt: serverTimestamp(),
     updatedBy: actorEmail,
   };
@@ -92,7 +100,11 @@ function toConfigDocPayload(config: TournamentConfig, actorEmail: string) {
 
 export async function checkAdminAuthorization(email: string | null | undefined): Promise<boolean> {
   if (!email) return false;
-  if (email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+  const normalized = email.toLowerCase();
+  if (
+    normalized === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() ||
+    normalized === DESK_ADMIN_EMAIL.toLowerCase()
+  ) {
     return true;
   }
   const path = `admins/${email}`;

@@ -21,6 +21,13 @@ export const SEED_CONFIG: TournamentConfig = {
   transitionType: 'chicken_dinner',
   lastPublishId: 'seed_initial',
   lastPublishedMatch: 3,
+  winnerTeamId: '',
+  winnerTeamName: '',
+  winnerTeamTag: '',
+  winnerTitle: 'GRAND CHAMPIONS · COLLEGE CARNIVAL 2026',
+  winnerShowOnLive: false,
+  winnerCeremonyMode: 'fullscreen',
+  winnerAnnounceId: '',
 };
 
 export const SEED_TEAMS: Team[] = [
